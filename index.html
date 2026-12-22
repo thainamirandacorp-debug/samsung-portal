@@ -302,18 +302,33 @@ function jwtExp(t){try{return JSON.parse(atob(t.split(".")[1].replace(/-/g,"+").
 function tokOk(){return TOK&&TOK_EXP-Date.now()>120000}
 function onCred(r){TOK=r.credential;TOK_EXP=jwtExp(TOK);try{sessionStorage.setItem("gtok",TOK)}catch(e){}const o=document.getElementById("gLogin");if(o)o.style.display="none";const w=loginWait;loginWait=[];w.forEach(f=>f())}
 (function(){try{const t=sessionStorage.getItem("gtok");if(t){TOK=t;TOK_EXP=jwtExp(t)}}catch(e){}})();
-function gisReady(){return new Promise((res,rej)=>{let n=0;(function chk(){if(window.google&&google.accounts&&google.accounts.id)return res();if(++n>100)return rej(new Error("No cargó el inicio de sesión de Google. Revisa tu conexión."));setTimeout(chk,100)})()})}
-let gisInit=false;
-async function login(){
-  await gisReady();
-  if(!gisInit){google.accounts.id.initialize({client_id:CLIENT_ID,callback:onCred,auto_select:true,cancel_on_tap_outside:false,use_fedcm_for_prompt:true,itp_support:true});gisInit=true}
-  let o=document.getElementById("gLogin");
-  if(!o){o=document.createElement("div");o.id="gLogin";o.style.cssText="position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px";
-    o.innerHTML='<div style="background:#fff;color:#1a1a1a;border-radius:14px;padding:22px;max-width:340px;width:100%;text-align:center;font-family:inherit"><b style="font-size:17px">Cierre diario Samsung</b><p style="margin:10px 0 16px;font-size:14px">Entra con tu cuenta de Google autorizada.</p><div id="gBtn" style="display:flex;justify-content:center"></div></div>';
-    document.body.appendChild(o);google.accounts.id.renderButton(document.getElementById("gBtn"),{theme:"filled_blue",size:"large",text:"signin_with",locale:"es"})}
-  o.style.display="flex";google.accounts.id.prompt();
-  return new Promise(res=>loginWait.push(res));
+function gisReady(){return new Promise((res,rej)=>{let n=0;(function chk(){if(window.google&&google.accounts&&google.accounts.id)return res();if(++n>200)return rej(new Error("No cargó el inicio de sesión de Google. Revisa tu conexión."));setTimeout(chk,100)})()})}
+let gisInit=false,gisBtn=false;
+/* Pantalla de acceso: se muestra AL ABRIR la página (no solo al llamar al servidor) con un botón
+   "Acceder con Google" visible desde el primer instante; cuando GIS carga, se sustituye por el oficial. */
+function loginOverlay(){
+  let o=document.getElementById("gLogin");if(o)return o;
+  o=document.createElement("div");o.id="gLogin";o.style.cssText="position:fixed;inset:0;z-index:9999;background:rgba(8,18,48,.72);display:flex;align-items:center;justify-content:center;padding:16px";
+  o.innerHTML='<div style="background:var(--white);color:var(--tx);border:1px solid var(--bd);border-radius:18px;padding:24px 20px;max-width:360px;width:100%;text-align:center;box-shadow:0 12px 40px rgba(0,0,0,.35)"><b style="font-size:18px;color:var(--navy)">Cierre diario Samsung</b><p style="margin:10px 0 18px;font-size:14px;color:var(--mut)">Entra con tu cuenta de Google autorizada.</p><div id="gBtn" style="display:flex;justify-content:center;min-height:44px"><button type="button" id="gFall" class="btn" style="width:100%">Acceder con Google</button></div><p id="gMsg" style="margin:12px 0 0;font-size:12.5px;color:var(--mut)"></p></div>';
+  document.body.appendChild(o);
+  document.getElementById("gFall").onclick=()=>{if(gisInit)google.accounts.id.prompt();else document.getElementById("gMsg").textContent="Cargando Google… espera unos segundos."};
+  return o;
 }
+let loginP=null;
+function login(){if(!loginP)loginP=doLogin().finally(()=>{loginP=null});return loginP}
+async function doLogin(){
+  const o=loginOverlay();o.style.display="flex";
+  const p=new Promise(res=>loginWait.push(res));
+  try{await gisReady()}catch(e){document.getElementById("gMsg").innerHTML="⚠️ "+e.message+' <a href="" style="color:var(--act)">Reintentar</a>';return p}
+  if(!gisInit){google.accounts.id.initialize({client_id:CLIENT_ID,callback:onCred,auto_select:true,cancel_on_tap_outside:false,use_fedcm_for_prompt:true,itp_support:true});gisInit=true}
+  if(!gisBtn){const b=document.getElementById("gBtn");b.innerHTML="";const w=Math.min(320,Math.max(220,b.clientWidth||300));
+    google.accounts.id.renderButton(b,{type:"standard",theme:document.documentElement.classList.contains("dark")?"filled_black":"filled_blue",size:"large",text:"signin_with",shape:"pill",width:w,locale:"es"});gisBtn=true}
+  document.getElementById("gMsg").textContent="";
+  google.accounts.id.prompt();
+  return p;
+}
+/* Al abrir: si no hay sesión válida, pedir acceso de inmediato. */
+if(CFG_OK&&!tokOk())login();
 async function gs(fn,arg,retry){
   if(!tokOk())await login();
   let r;
