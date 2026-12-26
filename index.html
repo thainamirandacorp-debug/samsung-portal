@@ -278,7 +278,7 @@ html.dark{color-scheme:dark;--navy:#DCE6FF;--sam:#4A7BFF;--act:#6B9BFF;--light:#
 </section>
 </main>
 <div class="bar">
- <div class="cs" id="cs"><span id="csT"></span><button type="button" class="lnk" id="csB" style="display:none"></button></div>
+ <div class="cs" id="cs"><span id="csT"></span><button type="button" class="lnk" id="csB" style="display:none"></button><button type="button" class="lnk" id="csA" style="display:none">Cambiar cuenta</button></div>
  <div class="acts">
   <button type="button" class="ib" id="rst" aria-label="Limpiar"><svg class="i" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>Limpiar</button>
   <button type="button" class="ib" id="cp" aria-label="Copiar"><svg class="i" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>Copiar</button>
@@ -298,9 +298,16 @@ const BACKEND_URL="https://script.google.com/macros/s/AKfycbwwDZTCyg4cooi7FA4Wsv
 const CFG_OK=/\.apps\.googleusercontent\.com$/.test(CLIENT_ID)&&/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(BACKEND_URL);
 const FN_MAP={apiContexto:"contexto",apiGuardar:"guardar",apiResumen:"resumen"};
 let TOK=null,TOK_EXP=0,loginWait=[];
-function jwtExp(t){try{return JSON.parse(atob(t.split(".")[1].replace(/-/g,"+").replace(/_/g,"/"))).exp*1000}catch(e){return 0}}
+/* Misión 18 — AUTORIZACIÓN: la cuenta solo cuenta como conectada cuando el BACKEND la acepta.
+   AUTH: pend (sin verificar) · verif (consultando) · ok (autorizada) · denegada · error (no se pudo verificar).
+   Mientras AUTH≠ok: Guardar, Resumen y la lectura de datos de la hoja quedan bloqueados. */
+let AUTH="pend",AUTH_MSG="",LOGIN_MSG="",DENY_MAIL="";
+const DENY_RE=/no está autorizada|Acceso solo desde el enlace oficial/i;
+function jwtPay(t){try{return JSON.parse(atob(t.split(".")[1].replace(/-/g,"+").replace(/_/g,"/")))}catch(e){return{}}}
+function jwtExp(t){return (Number(jwtPay(t).exp)||0)*1000}
+function tokMail(){return TOK?String(jwtPay(TOK).email||""):""}
 function tokOk(){return TOK&&TOK_EXP-Date.now()>120000}
-function onCred(r){TOK=r.credential;TOK_EXP=jwtExp(TOK);try{sessionStorage.setItem("gtok",TOK)}catch(e){}const o=document.getElementById("gLogin");if(o)o.style.display="none";const w=loginWait;loginWait=[];w.forEach(f=>f())}
+function onCred(r){TOK=r.credential;TOK_EXP=jwtExp(TOK);AUTH="pend";AUTH_MSG="";LOGIN_MSG="";try{sessionStorage.setItem("gtok",TOK)}catch(e){}const o=document.getElementById("gLogin");if(o)o.style.display="none";const w=loginWait;loginWait=[];w.forEach(f=>f());updateCs();if(!w.length)setTimeout(entrar,0)}
 (function(){try{const t=sessionStorage.getItem("gtok");if(t){TOK=t;TOK_EXP=jwtExp(t)}}catch(e){}})();
 function gisReady(){return new Promise((res,rej)=>{let n=0;(function chk(){if(window.google&&google.accounts&&google.accounts.id)return res();if(++n>200)return rej(new Error("No cargó el inicio de sesión de Google. Revisa tu conexión."));setTimeout(chk,100)})()})}
 let gisInit=false,gisBtn=false;
@@ -309,35 +316,94 @@ let gisInit=false,gisBtn=false;
 function loginOverlay(){
   let o=document.getElementById("gLogin");if(o)return o;
   o=document.createElement("div");o.id="gLogin";o.style.cssText="position:fixed;inset:0;z-index:9999;background:rgba(8,18,48,.72);display:flex;align-items:center;justify-content:center;padding:16px";
-  o.innerHTML='<div style="background:var(--white);color:var(--tx);border:1px solid var(--bd);border-radius:18px;padding:24px 20px;max-width:360px;width:100%;text-align:center;box-shadow:0 12px 40px rgba(0,0,0,.35)"><b style="font-size:18px;color:var(--navy)">Cierre diario Samsung</b><p style="margin:10px 0 18px;font-size:14px;color:var(--mut)">Entra con tu cuenta de Google autorizada.</p><div id="gBtn" style="display:flex;justify-content:center;min-height:44px"><button type="button" id="gFall" class="btn" style="width:100%">Acceder con Google</button></div><p id="gMsg" style="margin:12px 0 0;font-size:12.5px;color:var(--mut)"></p></div>';
+  o.innerHTML='<div style="background:var(--white);color:var(--tx);border:1px solid var(--bd);border-radius:18px;padding:24px 20px;max-width:360px;width:100%;text-align:center;box-shadow:0 12px 40px rgba(0,0,0,.35)"><b style="font-size:18px;color:var(--navy)">Cierre diario Samsung</b><p style="margin:10px 0 18px;font-size:14px;color:var(--mut)">Entra con tu cuenta de Google autorizada.</p><div id="gBtn" style="display:flex;justify-content:center;min-height:44px"><button type="button" id="gFall" class="btn" style="width:100%">Acceder con Google</button></div><p id="gMsg" style="margin:12px 0 0;font-size:12.5px;color:var(--mut)"></p><p style="margin:14px 0 0;font-size:12px;color:var(--mut)">¿Tu cuenta no aparece? <a href="https://accounts.google.com/AddSession" target="_blank" rel="noopener" style="color:var(--act);font-weight:700">Agregar otra cuenta de Google</a> y vuelve a esta pestaña.</p><button type="button" id="gClose" class="lnk" style="display:none;margin:12px auto 0">Cerrar</button></div>';
   document.body.appendChild(o);
+  document.getElementById("gClose").onclick=()=>{o.style.display="none"};
   document.getElementById("gFall").onclick=()=>{if(gisInit)google.accounts.id.prompt();else document.getElementById("gMsg").textContent="Cargando Google… espera unos segundos."};
   return o;
 }
 let loginP=null;
-function login(){if(!loginP)loginP=doLogin().finally(()=>{loginP=null});return loginP}
+function login(){if(!loginP)loginP=doLogin().finally(()=>{loginP=null});else if(gisInit)mostrarLogin();else loginOverlay().style.display="flex";return loginP}
 async function doLogin(){
   const o=loginOverlay();o.style.display="flex";
   const p=new Promise(res=>loginWait.push(res));
   try{await gisReady()}catch(e){document.getElementById("gMsg").innerHTML="⚠️ "+e.message+' <a href="" style="color:var(--act)">Reintentar</a>';return p}
   if(!gisInit){google.accounts.id.initialize({client_id:CLIENT_ID,callback:onCred,auto_select:true,cancel_on_tap_outside:false,use_fedcm_for_prompt:true,itp_support:true});gisInit=true}
-  if(!gisBtn){const b=document.getElementById("gBtn");b.innerHTML="";const w=Math.min(320,Math.max(220,b.clientWidth||300));
-    google.accounts.id.renderButton(b,{type:"standard",theme:document.documentElement.classList.contains("dark")?"filled_black":"filled_blue",size:"large",text:"signin_with",shape:"pill",width:w,locale:"es"});gisBtn=true}
-  document.getElementById("gMsg").textContent="";
-  google.accounts.id.prompt();
+  mostrarLogin();
   return p;
 }
-/* Al abrir: si no hay sesión válida, pedir acceso de inmediato. */
-if(CFG_OK&&!tokOk())login();
-async function gs(fn,arg,retry){
+function mostrarLogin(){
+  loginOverlay().style.display="flex";
+  if(!gisBtn){const b=document.getElementById("gBtn");b.innerHTML="";const w=Math.min(320,Math.max(220,b.clientWidth||300));
+    google.accounts.id.renderButton(b,{type:"standard",theme:document.documentElement.classList.contains("dark")?"filled_black":"filled_blue",size:"large",text:"signin_with",shape:"pill",width:w,locale:"es"});gisBtn=true}
+  const gm=document.getElementById("gMsg");if(LOGIN_MSG){gm.innerHTML=LOGIN_MSG;gm.style.color="var(--red)"}else{gm.textContent="";gm.style.color=""}
+  document.getElementById("gClose").style.display=LOGIN_MSG?"":"none";
+  google.accounts.id.prompt();
+}
+/* Cuenta rechazada o cambio voluntario: se olvida la sesión, Google deja de elegirla sola y se muestra el selector. */
+const escH=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let ABORT=new AbortController();
+function borrarDatos(){CTX=null;CTX_KEY="";ctxErr="";AVISOS=[];RES=null;$("rsOut").textContent="";$("rsOut").style.display="none"}
+/* Espera a que termine lo que quedó de la cuenta anterior (salvo que solo falte elegir cuenta) y vuelve a pedir acceso. */
+function reentrar(){gisBtn=false;return Promise.resolve(entP&&!loginP?entP:0).then(entrar)}
+function soltarCuenta(revocar){
+  const m=tokMail();TOK=null;TOK_EXP=0;try{sessionStorage.removeItem("gtok")}catch(e){}
+  ABORT.abort();ABORT=new AbortController();ctxSeq++;LOADING=false;borrarDatos();
+  if(window.google&&google.accounts&&google.accounts.id){try{google.accounts.id.disableAutoSelect()}catch(e){}
+    if(revocar&&m){return new Promise(res=>{let d=false;const fin=()=>{if(!d){d=true;res()}};try{google.accounts.id.revoke(m,fin)}catch(e){fin()}setTimeout(fin,2500)})}}
+  return Promise.resolve();
+}
+function denegar(msg){
+  if(AUTH==="denegada")return;
+  const m=tokMail();DENY_MAIL=m;AUTH="denegada";AUTH_MSG=msg||"Cuenta no autorizada.";
+  LOGIN_MSG="⛔ "+(m?"La cuenta <b>"+escH(m)+"</b> no está autorizada.":"Esa cuenta no está autorizada.")+"<br>Elige otra cuenta de Google autorizada.";
+  borrarDatos();calc();updateCs();
+  setTimeout(()=>{soltarCuenta(true).then(()=>{if(AUTH==="denegada")reentrar()})},0);
+}
+function cambiarCuenta(){
+  if(flushing){toast("Espera a que termine de guardar para cambiar de cuenta.",false);return}
+  if(AUTH==="ok"&&!confirm("¿Cambiar de cuenta de Google? Lo que escribiste se conserva."))return;
+  AUTH="pend";AUTH_MSG="";LOGIN_MSG="Elige la cuenta de Google con la que quieres entrar.";
+  soltarCuenta(false).then(()=>{calc();updateCs();reentrar()});
+}
+const cambioErr=()=>Object.assign(new Error("Se cambió de cuenta de Google."),{cambio:true});
+async function gs(fn,arg,retry,probe){
+  if(!probe&&(AUTH!=="ok"||!tokOk())&&!(await verificarCuenta()))throw new Error(AUTH==="denegada"?"Tu cuenta de Google no está autorizada.":"Tu cuenta aún no está verificada.");
   if(!tokOk())await login();
-  let r;
-  try{const x=await fetch(BACKEND_URL,{method:"POST",body:JSON.stringify({fn:FN_MAP[fn],req:arg||{},idToken:TOK})});
+  let r;const tk=TOK;
+  try{const x=await fetch(BACKEND_URL,{method:"POST",signal:ABORT.signal,body:JSON.stringify({fn:FN_MAP[fn],req:arg||{},idToken:tk})});
     if(!x.ok)throw new Error("El servidor no respondió ("+x.status+")");r=await x.json()}
-  catch(e){throw new Error("Sin conexión con la hoja ("+((e&&e.message)||e)+")")}
-  if(r&&r.ok===false&&/Sesión de Google|Inicia sesión/.test(r.error||"")&&!retry){TOK=null;try{sessionStorage.removeItem("gtok")}catch(e){}return gs(fn,arg,true)}
+  catch(e){if(TOK!==tk)throw cambioErr();throw new Error("Sin conexión con la hoja ("+((e&&e.message)||e)+")")}
+  if(TOK!==tk)throw cambioErr(); /* la respuesta es de la cuenta anterior: se descarta */
+  if(r&&r.ok===false&&/Sesión de Google|Inicia sesión/.test(r.error||"")&&!retry){TOK=null;try{sessionStorage.removeItem("gtok")}catch(e){}return gs(fn,arg,true,probe)}
+  if(r&&r.ok===false&&DENY_RE.test(r.error||""))denegar(r.error);
   return r;
 }
+/* Verifica la cuenta con el backend SIN leer datos: se envía clave vacía. El backend comprueba la cuenta
+   ANTES que la clave → "no autorizada" (rechazo) o "Clave del equipo incorrecta" (la cuenta pasó). */
+let vP=null;
+function verificarCuenta(){
+  if(!CFG_OK)return Promise.resolve(false);
+  if(AUTH==="ok"&&tokOk())return Promise.resolve(true);
+  if(AUTH==="denegada")return Promise.resolve(false);
+  if(!vP)vP=(async()=>{
+    AUTH="verif";AUTH_MSG="";updateCs();
+    try{const r=await gs("apiContexto",{clave:"",fec:S.fec,pdv:S.pdv,ruta:S.ruta,esp:S.esp},false,true);const m=(r&&r.error)||"";
+      if(AUTH==="denegada"){}
+      else if(r&&r.ok===false&&/Clave del equipo incorrecta/i.test(m))AUTH="ok";
+      else{AUTH="error";AUTH_MSG=m||"No se pudo verificar tu cuenta."}
+    }catch(e){if(AUTH!=="denegada"&&!e.cambio){AUTH="error";AUTH_MSG=(e&&e.message)||String(e)}}
+    updateCs();
+    return AUTH==="ok"})().finally(()=>{vP=null});
+  return vP;
+}
+/* Al abrir (y tras cambiar de cuenta): acceso → verificación → recién entonces se leen datos. */
+let entP=null;
+function entrar(){if(entP&&loginP)login();if(!entP)entP=(async()=>{
+  if(!CFG_OK){loadCtx();return}
+  if(!tokOk())await login();
+  if(await verificarCuenta()){await loadCtx();if(getClave()&&getQ().length)flush()}
+})().finally(()=>{entP=null});return entP}
 
 /* ============ CATÁLOGOS ============ */
 const RUTA=["DIMERA_FM","RED SUR AQP EJER 606","RED SUR_AQP2","RED_SUR AQP","SAGA PAUCARPATA_SN","TOTTUS PAUCARPATA_SN"];
@@ -514,7 +580,7 @@ function avance(){
  const tg2=$("kTag");tg2.className="tag"+(arp!==null&&arp<1?" amb":"");tg2.textContent=arp===null?"":arp>=1?"✓ En ritmo de cuota":"▲ Bajo ritmo";
  $("av").innerHTML='<div class="pbar"><i style="width:'+(arp===null?0:Math.min(arp*100,100))+'%"></i></div><div class="pmeta"><span>Proyectado al cierre: <b>'+pc(arp)+'</b></span><span>Día '+dt+' de '+dp+'</span></div>';
  $("kpi").classList.toggle("load",LOADING&&!CTX);
- $("avSrc").textContent=!CFG_OK?"Sin conexión a la hoja: cuota y avance no disponibles.":ctxErr?"⚠️ "+ctxErr:!CTX?"Cargando datos de la hoja…":S.pdv=="ESPECIALISTA DE RUTA"?"La cuota por tienda no aplica a especialista de ruta.":(AV&&AV.nota?"⚠️ "+AV.nota:"Cuota ("+(AV&&AV.cuotaCelda||"hoja")+") y ventas tomadas de la pestaña "+S.pdv+" · incluye lo que registras ahora.");
+ $("avSrc").textContent=!CFG_OK?"Sin conexión a la hoja: cuota y avance no disponibles.":AUTH!=="ok"?"🔒 Datos de la hoja bloqueados hasta verificar tu cuenta de Google.":ctxErr?"⚠️ "+ctxErr:!CTX?"Cargando datos de la hoja…":S.pdv=="ESPECIALISTA DE RUTA"?"La cuota por tienda no aplica a especialista de ruta.":(AV&&AV.nota?"⚠️ "+AV.nota:"Cuota ("+(AV&&AV.cuotaCelda||"hoja")+") y ventas tomadas de la pestaña "+S.pdv+" · incluye lo que registras ahora.");
  return{arT:pc(ar),projT:pj==="—"?"—":pj+" (AR "+pc(arp)+")",so:so===null?"—":so,tg:tg===null?"—":tg,falt:falt===null?"—":falt,ar,pr:pr===null?null:Math.round(pr)};
 }
 const localSam=()=>SAMALL.reduce((a,x)=>a+num(S.sam[x[1]]),0);
@@ -583,11 +649,11 @@ const ctxKey=()=>[S.fec,S.pdv,S.pdv=="ESPECIALISTA DE RUTA"?S.ruta:"",normName(S
 const uuid=()=>(window.crypto&&crypto.randomUUID?crypto.randomUUID():"id-"+Date.now()+"-"+Math.random().toString(16).slice(2));
 async function enviar(job){
  const r=await gs("apiGuardar",{clave:getClave(),reqId:job.reqId,cierre:job.cierre});
- if(!r||!r.ok){const m=(r&&r.error)||"Error desconocido";if(/clave/i.test(m)){try{localStorage.removeItem(CK)}catch(e){}}const er=new Error(m);er.server=true;throw er}
+ if(!r||!r.ok){const m=(r&&r.error)||"Error desconocido";if(/clave/i.test(m)){try{localStorage.removeItem(CK)}catch(e){}}const er=new Error(m);er.server=!DENY_RE.test(m);throw er}
  return r;
 }
 async function flush(){
- if(flushing||!CFG_OK)return;flushing=true;lastErr="";updateCs();
+ if(flushing||!CFG_OK||AUTH!=="ok")return;flushing=true;lastErr="";updateCs();
  let q=getQ();
  try{
   while(q.length){const job=q[0];let r;
@@ -611,6 +677,7 @@ async function guardar(){
  if(miss.length){toast("Falta "+miss.join(", ")+".",false);go("v");return}
  if(!requireFeedback())return;
  if(!CFG_OK){toast("Esta página no está conectada a la hoja: ábrela desde el enlace de la app.",false);return}
+ if(AUTH!=="ok"){toast(AUTH==="denegada"?"Tu cuenta de Google no está autorizada: toca «Cambiar cuenta».":"Espera: se está verificando tu cuenta.",false);return}
  if(!getClave()&&!pedirClave())return;
  const neg=SAMALL.map(x=>x[1]).filter(m=>{const d=dispOf(m);return d!==null&&d<0});
  if(neg.length){toast("Stock insuficiente en la hoja: "+neg.join(", ")+".",false);return}
@@ -626,6 +693,7 @@ function applySaved(sv){S.sam=Object.assign({},sv.sam);S.comp={};BR.forEach(([b]
  if(sv.hor){S.hor=sv.hor;$("hor").value=S.hor}UPD.forEach(f=>f());fbRender();toast("Se cargó tu cierre guardado (versión "+sv.version+")")}
 async function loadCtx(){
  if(!CFG_OK){calc();updateCs();return}
+ if(AUTH!=="ok"){CTX=null;calc();updateCs();return}
  if(!getClave()){CTX=null;ctxErr="Ingresa la clave del equipo para ver stock y avance.";calc();updateCs();return}
  const key=ctxKey(),my=++ctxSeq;
  if(CTX_KEY!==key){CTX=null;ctxErr="";AVISOS=[]}LOADING=true;calc();updateCs();
@@ -645,32 +713,45 @@ async function loadCtx(){
 function pill(c,t){$("sync").className="sync "+c;$("syncT").textContent=t}
 function updateCs(){
  const n=getQ().length,cs=$("cs"),T=$("csT"),B=$("csB"),sv=$("sv");B.style.display="none";B.onclick=null;sv.classList.toggle("busy",flushing);
+ const A=$("csA");A.style.display="none";
  if(!CFG_OK){cs.className="cs warn";T.textContent="⚠️ Página abierta fuera de la app: puedes copiar el cierre, pero no guardarlo.";sv.disabled=true;sv.textContent="Sin conexión";pill("warn","Sin conexión");return}
+ if(!RS_BUSY)$("rsG").disabled=AUTH!=="ok";
+ const mail=tokMail();
+ if(AUTH!=="ok"){ /* Misión 18: nunca "Conectado" ni Guardar habilitado sin autorización verificada por el backend */
+  sv.disabled=true;B.style.display="";B.textContent="Cambiar cuenta";B.onclick=cambiarCuenta;
+  if(AUTH==="denegada"){cs.className="cs err";T.textContent="⛔ "+(DENY_MAIL?"La cuenta "+DENY_MAIL+" no está autorizada.":"Cuenta no autorizada.")+" Cambia de cuenta.";sv.textContent="Sin acceso";pill("err","Sin acceso")}
+  else if(AUTH==="error"){cs.className="cs err";T.textContent="❌ No se pudo verificar tu cuenta: "+AUTH_MSG;sv.textContent="Sin verificar";pill("err","Sin verificar");B.textContent="Reintentar";B.onclick=()=>{AUTH="pend";entrar()};A.style.display="";}
+  else{cs.className="cs warn";T.textContent=tokOk()?"⏳ Verificando tu cuenta"+(mail?" ("+mail+")":"")+"…":"🔐 Entra con tu cuenta de Google autorizada.";sv.textContent="Verificando…";pill("busy","Verificando cuenta…");if(!tokOk()){B.textContent="Acceder";B.onclick=()=>entrar()}}
+  return}
+ A.style.display="";A.title=mail;
  sv.disabled=flushing;sv.textContent=flushing?"Guardando…":Date.now()<DONE_UNTIL?"✓ Guardado":"Guardar en la hoja";
  const saved=CTX&&CTX_KEY===ctxKey()&&CTX.cierre;
  if(!getClave()){cs.className="cs warn";T.textContent="🔑 Falta la clave del equipo";B.style.display="";B.textContent="Ingresar clave";B.onclick=()=>{if(pedirClave())loadCtx();updateCs()};pill("warn","Sin clave");return}
  if(lastErr){cs.className="cs err";T.textContent="❌ "+lastErr+(n?" · Pendientes: "+n:"")}
  else if(n){cs.className="cs warn";T.textContent="⏳ Pendientes de enviar: "+n}
- else{cs.className="cs ok";T.textContent=saved?"✅ Guardado en la hoja (versión "+saved.version+"). Puedes corregir y volver a guardar.":"✅ Conectado · listo para guardar"}
+ else{cs.className="cs ok";T.textContent=saved?"✅ Guardado en la hoja (versión "+saved.version+"). Puedes corregir y volver a guardar.":"✅ Conectado"+(mail?" ("+mail+")":"")+" · listo para guardar"}
  if(flushing)pill("busy","Guardando…");else if(LOADING)pill("busy","Sincronizando…");else if(lastErr)pill("err","Error");else if(n)pill("warn",n+" pendiente"+(n>1?"s":""));else if(ctxErr)pill("warn","Sin datos");else pill("ok",saved?"Guardado v"+saved.version:"Conectado");
  B.style.display="";if(n){B.textContent="Reintentar";B.onclick=flush}else{B.textContent="Cambiar clave";B.onclick=()=>{if(pedirClave())loadCtx();updateCs()}}
 }
-window.addEventListener("online",()=>{if(getClave()){loadCtx();if(getQ().length)flush()}});
+window.addEventListener("online",()=>{if(AUTH!=="ok"){if(AUTH!=="denegada")entrar();return}if(getClave()){loadCtx();if(getQ().length)flush()}});
 
 /* ============ ACCIONES ============ */
 async function copyTxt(t){try{await navigator.clipboard.writeText(t)}catch(e){const a=document.createElement("textarea");a.value=t;document.body.appendChild(a);a.select();try{document.execCommand("copy")}catch(x){}a.remove()}}
 $("cp").onclick=async()=>{if(!requireFeedback())return;await copyTxt(calc());toast("✅ Copiado. Pégalo en WhatsApp")};
 /* Resumen comercial semanal (servidor: FEEDBACK vigentes + DETALLE + stock de la hoja) */
-let RES=null;
-$("rsG").onclick=async()=>{if(!CFG_OK){toast("El resumen se genera desde la app conectada a la hoja.",false);return}if(!getClave()&&!pedirClave())return;
- const b=$("rsG");b.disabled=true;b.textContent="Generando…";
+let RES=null,RS_BUSY=false;
+$("rsG").onclick=async()=>{if(!CFG_OK){toast("El resumen se genera desde la app conectada a la hoja.",false);return}
+ if(AUTH!=="ok"){toast(AUTH==="denegada"?"Tu cuenta de Google no está autorizada.":"Espera: se está verificando tu cuenta.",false);return}
+ if(!getClave()&&!pedirClave())return;
+ const b=$("rsG");RS_BUSY=true;b.disabled=true;b.textContent="Generando…";
  try{const r=await gs("apiResumen",{clave:getClave(),fec:S.fec});if(!r||!r.ok)throw new Error((r&&r.error)||"Error desconocido");RES=r.resumen;$("rsOut").textContent=RES.texto;$("rsOut").style.display="block";toast("✅ Resumen "+RES.semana+" listo")}
- catch(e){toast("No se generó el resumen: "+e.message,false)}finally{b.disabled=false;b.textContent="Generar"}};
+ catch(e){toast("No se generó el resumen: "+e.message,false)}finally{RS_BUSY=false;b.disabled=AUTH!=="ok";b.textContent="Generar"}};
 $("rsC").onclick=async()=>{if(!RES){toast("Primero toca Generar.",false);return}await copyTxt(RES.texto);toast("✅ Resumen copiado")};
 $("rsX").onclick=async()=>{if(!RES){toast("Primero toca Generar.",false);return}await copyTxt(RES.tsv);toast("✅ Copiado como tabla: pégalo en Excel (celda A1)")};
 $("wa").addEventListener("click",e=>{if(!requireFeedback())e.preventDefault()});
 $("rst").onclick=()=>{if(!confirm("¿Borrar lo que no está guardado y empezar de nuevo? (lo guardado en la hoja no se borra)"))return;
  S=Object.assign(fresh(),{esp:S.esp,pdv:S.pdv,ruta:S.ruta,fec:today()});save();location.reload()};
+$("csA").onclick=cambiarCuenta;
 fbRender();calc();updateCs();if(NOTICE)toast(NOTICE);
-loadCtx().then(()=>{if(CFG_OK&&getClave()&&getQ().length)flush()});
+entrar();
 </script></body></html>
